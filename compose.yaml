@@ -1,0 +1,53 @@
+name: railslot
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: railslot
+      MYSQL_USER: railslot
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Run setup.ps1 first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run setup.ps1 first}
+    volumes:
+      - railslot_mysql:/var/lib/mysql
+      - ./init-test-db.sql:/docker-entrypoint-initdb.d/01-test.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --protocol=tcp --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+      start_period: 25s
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: mysql+pymysql://railslot:${MYSQL_PASSWORD}@db:3306/railslot
+      TEST_DATABASE_URL: mysql+pymysql://railslot:${MYSQL_PASSWORD}@db:3306/railslot_test
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?Run setup.ps1 first}
+    ports: ["127.0.0.1:8003:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:5174:80"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+volumes:
+  railslot_mysql:

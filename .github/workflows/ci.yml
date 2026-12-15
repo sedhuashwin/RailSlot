@@ -1,0 +1,23 @@
+name: RailSlot CI
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral credentials
+        run: |
+          printf 'MYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
+      - name: Build frontend and backend and start services
+        run: docker compose up -d --build --wait
+      - name: MySQL and Redis integration tests
+        run: docker compose exec -T api python -m pytest -q -s
+      - name: Frontend smoke check
+        run: curl --fail http://localhost:5174/ | grep -q RailSlot
+      - name: Diagnostics on failure
+        if: failure()
+        run: docker compose logs --tail 80
+      - name: Clean up CI services
+        if: always()
+        run: docker compose down -v
